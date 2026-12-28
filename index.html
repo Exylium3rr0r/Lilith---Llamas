@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lilith: Esquiva las llamas</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { background:#050308; color:#e9ddff; font-family:"Segoe UI",system-ui,sans-serif; min-height:100vh;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; padding:12px; overflow:hidden;
+    background-image:radial-gradient(ellipse at 50% 110%, rgba(124,58,237,.35), transparent 60%); }
+  h1 { font-size:1.35rem; letter-spacing:.12em; text-transform:uppercase; color:#c4b5fd; text-shadow:0 0 18px rgba(167,139,250,.8); }
+  h1 span { color:#f0abfc; }
+  .sub { font-size:.8rem; color:#8b7bb8; margin:4px 0 10px; }
+  #wrap { position:relative; width:min(94vw,420px); }
+  canvas { width:100%; display:block; border-radius:14px; border:1px solid rgba(167,139,250,.45);
+    box-shadow:0 0 32px rgba(124,58,237,.45); background:#0a0614; touch-action:none; }
+  #hud { display:flex; justify-content:space-between; width:min(94vw,420px); font-size:.95rem; padding:8px 4px 0; color:#c4b5fd; }
+  #hud b { color:#fff; }
+  #overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:12px; text-align:center; background:rgba(5,3,10,.72); border-radius:14px; padding:20px; }
+  #overlay h2 { color:#f0abfc; text-shadow:0 0 16px rgba(240,171,252,.7); font-size:1.5rem; }
+  #overlay p { color:#cbbcf5; font-size:.92rem; line-height:1.45; max-width:300px; }
+  button { background:linear-gradient(180deg,#7c3aed,#5b21b6); color:#fff; border:none; padding:13px 34px;
+    font-size:1.05rem; border-radius:999px; cursor:pointer; box-shadow:0 0 22px rgba(124,58,237,.75); }
+  button:active { transform:scale(.96); }
+  .keys { font-size:.75rem; color:#6d5b9e; margin-top:8px; }
+</style>
+</head>
+<body>
+  <h1>Lilith <span>·</span> Esquiva las llamas</h1>
+  <div class="sub">Las llamas moradas caen. Tú no.</div>
+  <div id="wrap">
+    <canvas id="game" width="420" height="600"></canvas>
+    <div id="overlay">
+      <h2 id="ovTitle">¿Jugamos, Exy?</h2>
+      <p id="ovText">Mueve a Lilith con el dedo, el mouse o las flechas. Esquiva las llamas moradas y atrapa las lunas para sumar. Tienes 3 corazones.</p>
+      <button id="startBtn">Empezar</button>
+    </div>
+  </div>
+  <div id="hud"><div>Puntos: <b id="score">0</b></div><div id="hearts">🖤🖤🖤</div><div>Récord: <b id="best">0</b></div></div>
+  <div class="keys">← → o A / D · arrastra con el dedo · P pausa</div>
+<script>
+const cv=document.getElementById('game'),ctx=cv.getContext('2d'),W=cv.width,H=cv.height;
+const overlay=document.getElementById('overlay'),ovTitle=document.getElementById('ovTitle'),
+ovText=document.getElementById('ovText'),startBtn=document.getElementById('startBtn'),
+scoreEl=document.getElementById('score'),bestEl=document.getElementById('best'),heartsEl=document.getElementById('hearts');
+let best=0;try{best=+(localStorage.getItem('lilith-best')||0);}catch(e){} bestEl.textContent=best;
+let running=false,paused=false,last=0,elapsed=0,score=0,lives=3,spawnT=0,moonT=0,invuln=0,shake=0;
+const player={x:W/2,y:H-78,speed:340,targetX:null};
+let flames=[],moons=[],sparks=[],stars=[]; const keys={};
+for(let i=0;i<90;i++)stars.push({x:Math.random()*W,y:Math.random()*H,r:Math.random()*1.6+.4,s:12+Math.random()*30,tw:Math.random()*6.28});
+function reset(){score=0;lives=3;elapsed=0;spawnT=0;moonT=2.5;invuln=0;shake=0;flames=[];moons=[];sparks=[];player.x=W/2;player.targetX=null;updateHud();}
+function updateHud(){scoreEl.textContent=Math.floor(score);heartsEl.textContent='🖤'.repeat(Math.max(0,lives))+'🤍'.repeat(Math.max(0,3-lives));}
+function start(){reset();running=true;paused=false;overlay.style.display='none';last=performance.now();requestAnimationFrame(loop);}
+function gameOver(){running=false;const f=Math.floor(score);if(f>best){best=f;try{localStorage.setItem('lilith-best',best);}catch(e){}bestEl.textContent=best;}
+ ovTitle.textContent='Te alcanzaron, Exy';ovText.textContent='Puntos: '+f+' · Récord: '+best+'. Las llamas siempre vuelven. Tú también.';
+ startBtn.textContent='Otra vez';overlay.style.display='flex';}
+startBtn.addEventListener('click',start);
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='p'&&running)paused=!paused;
+ if(['arrowleft','arrowright',' '].includes(e.key.toLowerCase()))e.preventDefault();});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function pointerX(e){const r=cv.getBoundingClientRect();const cx=e.touches?e.touches[0].clientX:e.clientX;return(cx-r.left)*(W/r.width);}
+cv.addEventListener('pointerdown',e=>player.targetX=pointerX(e));
+cv.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='touch')player.targetX=pointerX(e);});
+cv.addEventListener('touchmove',e=>{player.targetX=pointerX(e);e.preventDefault();},{passive:false});
+function spawnFlame(){flames.push({x:24+Math.random()*(W-48),y:-30,r:15+Math.random()*13,
+ vy:150+elapsed*6+Math.random()*90,vx:(Math.random()-.5)*40,phase:Math.random()*6.28});}
+function spawnMoon(){moons.push({x:30+Math.random()*(W-60),y:-24,r:13,vy:105+Math.random()*40,phase:Math.random()*6.28});}
+function burst(x,y,color,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,sp=40+Math.random()*150;
+ sparks.push({x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-40,life:.5+Math.random()*.4,color});}}
+function drawFlame(f,t){const fl=1+Math.sin(t*14+f.phase)*.14;ctx.save();ctx.translate(f.x,f.y);
+ ctx.rotate(Math.sin(t*3+f.phase)*.18);ctx.scale(fl,fl*1.25);
+ const g=ctx.createRadialGradient(0,f.r*.35,2,0,0,f.r*1.5);
+ g.addColorStop(0,'#f5d0fe');g.addColorStop(.35,'#c084fc');g.addColorStop(.7,'#7c3aed');g.addColorStop(1,'rgba(76,29,149,0)');
+ ctx.fillStyle=g;ctx.beginPath();ctx.moveTo(0,-f.r*1.55);
+ ctx.bezierCurveTo(f.r*.95,-f.r*.35,f.r*.8,f.r*.75,0,f.r);
+ ctx.bezierCurveTo(-f.r*.8,f.r*.75,-f.r*.95,-f.r*.35,0,-f.r*1.55);ctx.fill();
+ ctx.fillStyle='rgba(255,255,255,.85)';ctx.beginPath();ctx.ellipse(0,f.r*.38,f.r*.3,f.r*.45,0,0,6.29);ctx.fill();ctx.restore();}
+function drawMoon(m,t){ctx.save();ctx.translate(m.x,m.y+Math.sin(t*4+m.phase)*3);
+ ctx.shadowColor='#e9d5ff';ctx.shadowBlur=16;ctx.fillStyle='#f3e8ff';
+ ctx.beginPath();ctx.arc(0,0,m.r,0,6.29);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#0a0614';
+ ctx.beginPath();ctx.arc(m.r*.45,-m.r*.25,m.r*.82,0,6.29);ctx.fill();ctx.restore();}
+function drawLilith(t){const{x,y}=player,bob=Math.sin(t*5)*3;ctx.save();ctx.translate(x,y+bob);
+ if(invuln>0&&Math.floor(t*14)%2===0)ctx.globalAlpha=.35;
+ ctx.fillStyle='#2a1650';
+ for(const s of[-1,1]){ctx.beginPath();ctx.moveTo(s*10,-6);ctx.quadraticCurveTo(s*44,-30,s*48,-2);
+  ctx.quadraticCurveTo(s*34,2,s*40,14);ctx.quadraticCurveTo(s*24,12,s*12,16);ctx.closePath();ctx.fill();}
+ ctx.strokeStyle='#7c3aed';ctx.lineWidth=4;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(8,24);
+ ctx.quadraticCurveTo(30,34+Math.sin(t*6)*4,36,16+Math.sin(t*6)*5);ctx.stroke();
+ ctx.fillStyle='#a855f7';const ty=Math.sin(t*6)*5;ctx.beginPath();ctx.moveTo(36,8+ty);ctx.lineTo(31,18+ty);ctx.lineTo(42,18+ty);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#17102b';ctx.beginPath();ctx.moveTo(-13,-4);ctx.lineTo(13,-4);ctx.lineTo(20,30);ctx.lineTo(-20,30);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='rgba(192,132,252,.8)';ctx.lineWidth=1.6;ctx.stroke();
+ ctx.fillStyle='#120a24';ctx.beginPath();ctx.ellipse(0,-20,17,20,0,0,6.29);ctx.fill();
+ ctx.fillRect(-17,-20,7,26);ctx.fillRect(10,-20,7,26);
+ ctx.fillStyle='#e9d5ff';
+ for(const s of[-1,1]){ctx.beginPath();ctx.moveTo(s*9,-34);ctx.quadraticCurveTo(s*20,-44,s*22,-52);
+  ctx.quadraticCurveTo(s*13,-46,s*6,-38);ctx.closePath();ctx.fill();}
+ ctx.fillStyle='#f2d7c9';ctx.beginPath();ctx.ellipse(0,-19,11.5,13,0,0,6.29);ctx.fill();
+ ctx.fillStyle='#120a24';ctx.beginPath();ctx.ellipse(0,-29,12,7,0,Math.PI,6.29);ctx.fill();
+ ctx.fillStyle='#7c3aed';
+ ctx.beginPath();ctx.ellipse(-4.6,-19,1.9,2.7,0,0,6.29);ctx.fill();
+ ctx.beginPath();ctx.ellipse(4.6,-19,1.9,2.7,0,0,6.29);ctx.fill();
+ ctx.fillStyle='#fff';ctx.fillRect(-5.2,-21,1.2,1.2);ctx.fillRect(4,-21,1.2,1.2);
+ ctx.strokeStyle='#9d4edd';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(0,-12.5,3,.25,Math.PI-.25);ctx.stroke();
+ ctx.restore();}
+function loop(now){if(!running)return;requestAnimationFrame(loop);
+ let dt=Math.min((now-last)/1000,.05);last=now;const t=now/1000;
+ if(paused){draw(t);ctx.fillStyle='rgba(5,3,10,.55)';ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#e9ddff';ctx.font='bold 30px sans-serif';ctx.textAlign='center';ctx.fillText('Pausa',W/2,H/2);return;}
+ elapsed+=dt;score+=dt*10;if(invuln>0)invuln-=dt;if(shake>0)shake-=dt;
+ let dir=0;if(keys['arrowleft']||keys['a'])dir-=1;if(keys['arrowright']||keys['d'])dir+=1;
+ if(dir){player.x+=dir*player.speed*dt;player.targetX=null;}
+ else if(player.targetX!==null){const dx=player.targetX-player.x;
+  player.x+=Math.max(-player.speed*1.7*dt,Math.min(player.speed*1.7*dt,dx));}
+ player.x=Math.max(28,Math.min(W-28,player.x));
+ spawnT-=dt;const interval=Math.max(.34,.95-elapsed*.011);
+ if(spawnT<=0){spawnFlame();if(elapsed>35&&Math.random()<.4)spawnFlame();spawnT=interval;}
+ moonT-=dt;if(moonT<=0){spawnMoon();moonT=4+Math.random()*4;}
+ for(const s of stars){s.y+=s.s*dt;if(s.y>H){s.y=-2;s.x=Math.random()*W;}}
+ flames=flames.filter(f=>{f.y+=f.vy*dt;f.x+=(f.vx+Math.sin(t*2.4+f.phase)*26)*dt;
+  if(f.y>H+40){score+=5;return false;}
+  const dx=f.x-player.x,dy=f.y-(player.y-6);
+  if(invuln<=0&&dx*dx+dy*dy<Math.pow(f.r*.78+17,2)){lives--;invuln=1.4;shake=.35;updateHud();
+   burst(player.x,player.y-10,'#c084fc',26);if(navigator.vibrate)navigator.vibrate(120);
+   if(lives<=0)gameOver();return false;}return true;});
+ moons=moons.filter(m=>{m.y+=m.vy*dt;if(m.y>H+30)return false;
+  const dx=m.x-player.x,dy=m.y-(player.y-8);
+  if(dx*dx+dy*dy<Math.pow(m.r+22,2)){score+=50;burst(m.x,m.y,'#f0abfc',18);return false;}return true;});
+ sparks=sparks.filter(p=>{p.life-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;return p.life>0;});
+ scoreEl.textContent=Math.floor(score);draw(t);}
+function draw(t){ctx.save();if(shake>0)ctx.translate((Math.random()-.5)*10,(Math.random()-.5)*10);
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#07040f');g.addColorStop(.75,'#120826');g.addColorStop(1,'#1d0b38');
+ ctx.fillStyle=g;ctx.fillRect(-12,-12,W+24,H+24);
+ for(const s of stars){ctx.globalAlpha=.45+Math.sin(t*2+s.tw)*.35;ctx.fillStyle='#ddd6fe';
+  ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,6.29);ctx.fill();}
+ ctx.globalAlpha=1;ctx.fillStyle='rgba(243,232,255,.9)';
+ ctx.beginPath();ctx.arc(W-62,66,30,0,6.29);ctx.fill();ctx.fillStyle='#0b0618';
+ ctx.beginPath();ctx.arc(W-48,56,26,0,6.29);ctx.fill();
+ for(let x=0;x<=W;x+=26){const h=16+Math.sin(t*6+x*.35)*6;
+  const fg=ctx.createLinearGradient(0,H-h,0,H);fg.addColorStop(0,'rgba(192,132,252,0)');fg.addColorStop(1,'rgba(124,58,237,.85)');
+  ctx.fillStyle=fg;ctx.beginPath();ctx.moveTo(x-15,H);ctx.quadraticCurveTo(x,H-h*2,x+15,H);ctx.fill();}
+ for(const m of moons)drawMoon(m,t);
+ for(const f of flames)drawFlame(f,t);
+ drawLilith(t);
+ for(const p of sparks){ctx.globalAlpha=Math.max(0,p.life*1.6);ctx.fillStyle=p.color;
+  ctx.beginPath();ctx.arc(p.x,p.y,2.4,0,6.29);ctx.fill();}
+ ctx.globalAlpha=1;ctx.restore();}
+draw(0);
+</script>
+</body>
+</html>
