@@ -36,8 +36,10 @@ import random
 import threading
 import time
 import urllib.parse
+import re
 import urllib.request
 import urllib.parse
+import re
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -248,7 +250,8 @@ AYUDA = (
     "/habla — vuelvo a actuar solo\n"
     "/dado — tiro un dado para decidir\n"
     "/moneda — lanzo una moneda: cara o cruz\n"
-    "/imagen <qué quieres> — te genero una imagen"
+    "/imagen <qué quieres> — te genero una imagen\n"
+    "recuerdame en 30 minutos <algo> — te aviso a tiempo"
 )
 
 
@@ -348,6 +351,19 @@ def handle(data, chat_id, user_id, text):
                            "Ahí está. No es obra de Lilith, pero tiene mi encanto.")
             except Exception:
                 send(chat_id, "Se me cayó el pincel, Exy. Inténtalo otra vez.")
+    elif low.startswith(("recuerdame en ", "recuérdame en ")) or cmd == "/recuerda":
+        m = re.search(r"en\s+(\d+)\s*(minuto|minutos|hora|horas|min|h)\b[:\s]*(.*)", low)
+        if not m:
+            send(chat_id, "Dime así, Exy: recuerdame en 30 minutos tomar agua.")
+        else:
+            n = int(m.group(1)); unidad = m.group(2)
+            minutos = n * 60 if unidad.startswith("hora") or unidad == "h" else n
+            texto_rec = text[m.start(3):].strip() or "lo que me pediste"
+            cuando = datetime.now(ZoneInfo("America/Mexico_City")) + timedelta(minutes=minutos)
+            data.setdefault("recordatorios", []).append(
+                {"cuando": cuando.isoformat(timespec="seconds"), "texto": texto_rec})
+            save_data(data)
+            send(chat_id, f"Anotado, Exy. En {minutos} minutos te recuerdo: {texto_rec}")
     elif cmd == "/frase":
         send(chat_id, random.choice(FRASES))
     elif any(w in low for w in ("hola", "hey", "qué onda", "que onda")) or low.startswith("buenas tardes") or low.startswith("buenos días") or low.startswith("buenos dias"):
@@ -369,9 +385,20 @@ def autonomia_una_vez(data, ahora=None):
     chat_id = data.get("exy_chat_id")
     if not chat_id or not data.get("autonomia", True):
         return []
-    if ahora.hour >= 23 or ahora.hour < 7:
-        return []  # silencio de noche
     hecho = []
+    # Recordatorios que Exy pidió: esos sí suenan a su hora, incluso de noche.
+    pendientes = []
+    for rec in data.get("recordatorios", []):
+        if datetime.fromisoformat(rec["cuando"]) <= ahora:
+            send(chat_id, "Exy, recordatorio: " + rec["texto"])
+            hecho.append("recordatorio")
+        else:
+            pendientes.append(rec)
+    if len(pendientes) != len(data.get("recordatorios", [])):
+        data["recordatorios"] = pendientes
+        save_data(data)
+    if ahora.hour >= 23 or ahora.hour < 7:
+        return hecho  # silencio de noche para lo demás
     # Enlaces vigilados: cada 6 horas, avisar solo si algo cae.
     ultima = data.get("ultima_revision_enlaces")
     if data.get("vigilados") and (not ultima or ahora - datetime.fromisoformat(ultima) >= timedelta(hours=6)):
@@ -411,7 +438,7 @@ def autonomia(data):
             autonomia_una_vez(data)
         except Exception as exc:
             print("Autonomía tropezó:", exc)
-        time.sleep(1800)
+        time.sleep(60)
 
 
 def main():
