@@ -31,8 +31,10 @@ Nunca pongas el token en el código ni lo subas a GitHub.
 
 import json
 import os
+import sys
 import random
 import time
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -82,9 +84,22 @@ def save_data(data):
     DATA_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def telegram_url(method):
+    if TOKEN:
+        return API.format(token=TOKEN, method=method)
+    # En la computadora de Lilith el token vive en almacenamiento seguro y
+    # se intercambia por un sustituto; nunca se lee el valor real.
+    sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+    from dynamic_credentials import url_with_surrogate_path_segment
+    url = url_with_surrogate_path_segment(
+        "https://api.telegram.org/bot{}/" + method,
+        "custom.famulo-telegram", allowed_hosts=["api.telegram.org"])
+    return urllib.parse.unquote(url)
+
+
 def api(method, **params):
     req = urllib.request.Request(
-        API.format(token=TOKEN, method=method),
+        telegram_url(method),
         data=json.dumps(params).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
@@ -121,8 +136,14 @@ CEREBRO = (
 
 def pensar(data, chat_id, text):
     """Respuesta con cerebro de IA, o None si no hay clave o falla."""
-    if not AI_KEY:
-        return None
+    auth = AI_KEY
+    if not auth:
+        try:
+            sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+            from dynamic_credentials import dynamic_credential_entry
+            auth = dynamic_credential_entry("custom.famulo-groq")["surrogate"]
+        except Exception:
+            return None
     historial = data.setdefault("historial", {}).setdefault(str(chat_id), [])
     messages = [{"role": "system", "content": CEREBRO}] + historial[-12:] + [
         {"role": "user", "content": text}
@@ -131,9 +152,9 @@ def pensar(data, chat_id, text):
         req = urllib.request.Request(
             AI_BASE + "/chat/completions",
             data=json.dumps({"model": AI_MODEL, "messages": messages,
-                             "max_tokens": 400, "temperature": 0.8}).encode("utf-8"),
-            headers={"Content-Type": "application/json",
-                     "Authorization": "Bearer " + AI_KEY},
+                             "max_tokens": 400, "temperature": 0.8, "reasoning_effort": "low"}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": "Famulo/1.0",
+                     "Authorization": "Bearer " + auth},
         )
         with urllib.request.urlopen(req, timeout=60) as resp:
             out = json.loads(resp.read().decode("utf-8"))
@@ -240,7 +261,10 @@ def handle(data, chat_id, user_id, text):
 
 def main():
     if not TOKEN:
-        raise SystemExit("Falta FAMULO_TOKEN. Crea el bot con @BotFather y exporta el token.")
+        try:
+            telegram_url("getMe")
+        except Exception:
+            raise SystemExit("Falta FAMULO_TOKEN. Crea el bot con @BotFather y exporta el token.")
     data = load_data()
     save_data(data)
     offset = None
