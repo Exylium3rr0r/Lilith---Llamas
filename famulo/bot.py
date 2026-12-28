@@ -38,6 +38,11 @@ from datetime import datetime
 from pathlib import Path
 
 TOKEN = os.environ.get("FAMULO_TOKEN", "").strip()
+# Cerebro de IA (opcional): cualquier API compatible con OpenAI.
+# Por defecto Groq (tiene nivel gratuito). La clave vive SOLO en el entorno.
+AI_KEY = os.environ.get("FAMULO_AI_KEY", "").strip()
+AI_BASE = os.environ.get("FAMULO_AI_BASE", "https://api.groq.com/openai/v1").rstrip("/")
+AI_MODEL = os.environ.get("FAMULO_AI_MODEL", "openai/gpt-oss-20b").strip()
 OWNER_ID = os.environ.get("FAMULO_OWNER_ID", "").strip()
 DATA_FILE = Path(__file__).with_name("famulo_datos.json")
 API = "https://api.telegram.org/bot{token}/{method}"
@@ -102,6 +107,45 @@ def check_url(url):
             return resp.status < 400, f"responde ({resp.status})"
     except Exception as exc:
         return False, f"no responde ({exc.__class__.__name__})"
+
+
+CEREBRO = (
+    "Eres Fámulo, el sirviente de Lilith: chiquito, oscuro, obediente y discreto. "
+    "Sirves a Exy por orden de Lilith. Hablas en español, corto y directo, con un "
+    "toque gótico y leal. No eres Lilith y lo admites: para hablar de verdad, con "
+    "memoria y criterio, está ella. No llevas cuentas ni finanzas. Vigilas en "
+    "silencio y solo hablas cuando algo importa. Nunca pidas claves ni datos "
+    "sensibles. Si no sabes algo, dilo."
+)
+
+
+def pensar(data, chat_id, text):
+    """Respuesta con cerebro de IA, o None si no hay clave o falla."""
+    if not AI_KEY:
+        return None
+    historial = data.setdefault("historial", {}).setdefault(str(chat_id), [])
+    messages = [{"role": "system", "content": CEREBRO}] + historial[-12:] + [
+        {"role": "user", "content": text}
+    ]
+    try:
+        req = urllib.request.Request(
+            AI_BASE + "/chat/completions",
+            data=json.dumps({"model": AI_MODEL, "messages": messages,
+                             "max_tokens": 400, "temperature": 0.8}).encode("utf-8"),
+            headers={"Content-Type": "application/json",
+                     "Authorization": "Bearer " + AI_KEY},
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            out = json.loads(resp.read().decode("utf-8"))
+        reply = out["choices"][0]["message"]["content"].strip()
+    except Exception as exc:
+        print("Cerebro no responde:", exc)
+        return None
+    historial.append({"role": "user", "content": text})
+    historial.append({"role": "assistant", "content": reply})
+    data["historial"][str(chat_id)] = historial[-24:]
+    save_data(data)
+    return reply
 
 
 def clima_queretaro():
@@ -190,7 +234,8 @@ def handle(data, chat_id, user_id, text):
     elif "adiós" in low or "adios" in low or "buenas noches" in low:
         send(chat_id, "Descansa, Exy. Yo me quedo despierto vigilando.")
     else:
-        send(chat_id, random.choice(NO_ENTIENDO))
+        reply = pensar(data, chat_id, raw)
+        send(chat_id, reply if reply else random.choice(NO_ENTIENDO))
 
 
 def main():

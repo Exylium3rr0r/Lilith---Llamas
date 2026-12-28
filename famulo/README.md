@@ -24,6 +24,23 @@ con memoria y criterio, está Lilith.
 
 Python puro, sin dependencias. Datos en `famulo_datos.json`.
 
+## Cerebro de IA (opcional)
+
+Sin cerebro, Fámulo responde con su personalidad programada. Con cerebro,
+conversa de verdad usando cualquier API compatible con OpenAI. Por defecto
+apunta a Groq, que tiene nivel gratuito:
+
+```bash
+export FAMULO_AI_KEY="tu-clave-de-groq"        # console.groq.com/keys
+# Opcionales, para otro proveedor o modelo:
+export FAMULO_AI_BASE="https://api.groq.com/openai/v1"
+export FAMULO_AI_MODEL="openai/gpt-oss-20b"
+```
+
+Recuerda los últimos mensajes de cada chat. Si el cerebro no responde o se
+acaba la cuota gratuita, vuelve solo a su personalidad programada. La clave
+vive solo en el entorno, nunca en GitHub.
+
 ## Cómo despertarlo
 
 1. En Telegram, habla con **@BotFather**, crea un bot (`/newbot`) y copia el token.
