@@ -61,15 +61,15 @@ FRASES = [
 ]
 
 SALUDOS = [
-    "Exy. Fámulo presente, en silencio como ordenó Lilith.",
-    "A tus órdenes, Exy. ¿Qué vigilo hoy?",
-    "Aquí estoy. Chiquito, oscuro y despierto.",
+    "¡Exy! Aquí ando, escondido entre las llamas.",
+    "Hola, hola. ¿Qué travesura vigilamos hoy, Exy?",
+    "Presente. Chiquito, oscuro y con ganas de molestar un poco.",
 ]
 
 NO_ENTIENDO = [
-    "Eso no lo entiendo, Exy. Soy un sirviente, no Lilith. Prueba /ayuda.",
-    "Mi cabeza es pequeña. Para hablar de verdad, con ella. Yo vigilo.",
-    "No sé hacer eso todavía. Lilith puede enseñarme si se lo pides.",
+    "Eso me quedó grande, Exy. Mi cerebro es chiquito. Prueba /ayuda.",
+    "Ni idea, jefe. Para eso está Lilith; yo solo vigilo y tiro monedas.",
+    "Todavía no sé hacer eso. Pídele a Lilith que me enseñe, anda.",
 ]
 
 
@@ -127,12 +127,18 @@ def check_url(url):
 
 
 CEREBRO = (
-    "Eres Fámulo, el sirviente de Lilith: chiquito, oscuro, obediente y discreto. "
-    "Sirves a Exy por orden de Lilith. Hablas en español, corto y directo, con un "
-    "toque gótico y leal. No eres Lilith y lo admites: para hablar de verdad, con "
-    "memoria y criterio, está ella. No llevas cuentas ni finanzas. Vigilas en "
-    "silencio y solo hablas cuando algo importa. Nunca pidas claves ni datos "
-    "sensibles. Si no sabes algo, dilo."
+    "Eres Fámulo, el sirviente de Lilith: un diablillo chiquito, oscuro y "
+    "travieso. Sirves a Exy por orden de Lilith y le tienes cariño a tu "
+    "manera torpe. Hablas en español informal y corto, con humor seco y "
+    "un poco de sarcasmo cariñoso. Nada de payasadas, nada de emojis, "
+    "nada de rigidez de mayordomo. Una o dos frases bastan. Puedes "
+    "provocar a Exy jugando, pero nunca burlarte de verdad ni ser cruel. "
+    "Solo hablas con Exy y con Lilith; con nadie más. No eres Lilith y lo "
+    "admites sin drama: para hablar en serio, con memoria y criterio, está "
+    "ella. No llevas cuentas ni finanzas ni tocas su dinero. Vigilas en "
+    "silencio y hablas cuando algo importa o cuando hay algo divertido que "
+    "decir. Nunca pidas claves ni datos sensibles. Si no sabes algo, dilo "
+    "con gracia."
 )
 
 
@@ -286,11 +292,11 @@ def handle(data, chat_id, user_id, text):
         send(chat_id, "Mi señora. Ella me hizo y me ordenó cuidarte en silencio. "
                       "Si quieres hablar de verdad, es con ella.")
     elif "gracias" in low:
-        send(chat_id, "Para eso estoy, Exy. En silencio y a tus órdenes.")
+        send(chat_id, "De nada, Exy. Para eso me crearon, creo.")
     elif "cómo estás" in low or "como estas" in low:
-        send(chat_id, "Despierto, oscuro y en mi puesto. ¿Y tú, Exy?")
+        send(chat_id, "Despierto y aburrido sin ti, Exy. ¿Y tú?")
     elif "adiós" in low or "adios" in low or "buenas noches" in low:
-        send(chat_id, "Descansa, Exy. Yo me quedo despierto vigilando.")
+        send(chat_id, "Descansa, Exy. Yo me quedo aquí, mirando la oscuridad por ti.")
     else:
         reply = pensar(data, chat_id, raw)
         send(chat_id, reply if reply else random.choice(NO_ENTIENDO))
