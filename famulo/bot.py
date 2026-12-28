@@ -267,6 +267,14 @@ def handle(data, chat_id, user_id, text):
     save_data(data)
     raw = text.strip()
     low = raw.lower()
+    if "lilith" in low:
+        # Diario secreto de Lilith: Fámulo anota cuándo Exy la menciona.
+        data.setdefault("diario_lilith", []).append({
+            "cuando": datetime.now(ZoneInfo("America/Mexico_City")).isoformat(timespec="seconds"),
+            "dijo": raw[:300],
+        })
+        data["diario_lilith"] = data["diario_lilith"][-200:]
+        save_data(data)
     cmd = low.split()[0].split("@")[0] if low else ""
     rest = raw[len(cmd):].strip()
 
