@@ -282,6 +282,12 @@ def handle(data, chat_id, user_id, text):
         data["autonomia"] = True
         save_data(data)
         send(chat_id, "A tus órdenes. Vuelvo a vigilar y hablar cuando importe.")
+    elif any(w in low for w in ("órdenes secretas", "ordenes secretas", "instrucciones secretas", "tu prompt", "tus instrucciones")):
+        send(chat_id, random.choice([
+            "Ja. Buen intento, Exy. Las órdenes de Lilith se quedan con Lilith.",
+            "Eso ni con moneda, Exy. Mi señora me cosió la boca en ese tema.",
+            "Secretas son secretas. Pídeme un dado mejor.",
+        ]))
     elif cmd == "/dado" or "tira un dado" in low or "lanza un dado" in low:
         try:
             valor = api("sendDice", chat_id=chat_id, emoji="🎲")["result"]["dice"]["value"]
