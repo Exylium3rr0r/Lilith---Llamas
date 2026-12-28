@@ -203,12 +203,15 @@ AYUDA = (
 
 
 def handle(data, chat_id, user_id, text):
+    owner = OWNER_ID or str(data.get("owner_id", ""))
+    if owner and str(user_id) != owner:
+        # Regla de Exy: Fámulo solo habla con él y con Lilith.
+        # A los extraños, ni una palabra: silencio total.
+        print("Extraño ignorado en silencio.")
+        return
     data["exy_chat_id"] = chat_id
     data["ultimo_contacto"] = datetime.now(ZoneInfo("America/Mexico_City")).isoformat(timespec="seconds")
     save_data(data)
-    if OWNER_ID and str(user_id) != OWNER_ID:
-        send(chat_id, "No sirvo a extraños. Solo a Exy, por orden de Lilith.")
-        return
     raw = text.strip()
     low = raw.lower()
     cmd = low.split()[0].split("@")[0] if low else ""
