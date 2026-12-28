@@ -37,6 +37,7 @@ import threading
 import time
 import urllib.parse
 import urllib.request
+import urllib.parse
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from pathlib import Path
@@ -186,6 +187,28 @@ def pensar(data, chat_id, text):
     return reply
 
 
+def send_photo(chat_id, img, caption=""):
+    import uuid
+    boundary = "----famulo" + uuid.uuid4().hex
+    body = f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat_id}\r\n".encode()
+    if caption:
+        body += f"--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{caption}\r\n".encode()
+    body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"photo\"; "
+             f"filename=\"famulo.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode()
+    body += img + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(telegram_url("sendPhoto"), data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}",
+                 "User-Agent": "Famulo/1.0"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
+
+def generar_imagen(prompt):
+    url = ("https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt)
+           + f"?width=1024&height=1024&nologo=true&seed={random.randint(1, 999999)}")
+    req = urllib.request.Request(url, headers={"User-Agent": "Famulo/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return r.read()
+
 def clima_queretaro():
     url = ("https://api.open-meteo.com/v1/forecast?latitude=20.59&longitude=-100.39"
            "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,"
@@ -215,7 +238,8 @@ AYUDA = (
     "/callate — dejo de hablar por iniciativa propia\n"
     "/habla — vuelvo a actuar solo\n"
     "/dado — tiro un dado para decidir\n"
-    "/moneda — lanzo una moneda: cara o cruz"
+    "/moneda — lanzo una moneda: cara o cruz\n"
+    "/imagen <qué quieres> — te genero una imagen"
 )
 
 
@@ -299,6 +323,20 @@ def handle(data, chat_id, user_id, text):
             send(chat_id, f"🎲 Salió {random.randint(1, 6)}, Exy. El azar ya habló.")
     elif cmd == "/moneda" or "lanza una moneda" in low or "tira una moneda" in low or "cara o cruz" in low:
         send(chat_id, "🪙 " + random.choice(["Cara", "Cruz"]) + ", Exy. Tú decides si obedeces al azar.")
+    elif cmd == "/imagen" or low.startswith(("hazme una imagen", "genera una imagen", "dibújame", "dibujame")):
+        prompt = rest if cmd == "/imagen" else text
+        for prefijo in ("hazme una imagen de ", "genera una imagen de ", "dibújame ", "dibujame "):
+            if prompt.lower().startswith(prefijo):
+                prompt = prompt[len(prefijo):]
+        if not prompt.strip():
+            send(chat_id, "¿Imagen de qué, Exy? Ejemplo: /imagen un castillo oscuro")
+        else:
+            send(chat_id, "Voy, Exy. Dame unos segundos…")
+            try:
+                send_photo(chat_id, generar_imagen(prompt.strip()),
+                           "Ahí está. No es obra de Lilith, pero tiene mi encanto.")
+            except Exception:
+                send(chat_id, "Se me cayó el pincel, Exy. Inténtalo otra vez.")
     elif cmd == "/frase":
         send(chat_id, random.choice(FRASES))
     elif any(w in low for w in ("hola", "hey", "qué onda", "que onda")) or low.startswith("buenas tardes") or low.startswith("buenos días") or low.startswith("buenos dias"):
