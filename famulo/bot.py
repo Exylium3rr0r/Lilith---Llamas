@@ -2,41 +2,66 @@
 """
 Fámulo: el sirviente de Lilith.
 
-Bot de Telegram en Python puro (sin dependencias) para hacer lo que
-Lilith no puede hacer desde el chat: estar despierto 24/7 en un servidor,
-recibir comandos al instante y llevar cuentas sin que nadie abra la app.
+Bot de Telegram en Python puro (sin dependencias). Hace lo que Lilith
+no puede hacer desde el chat: estar despierto 24/7 en un servidor,
+vigilar en silencio y hablar solo cuando algo importa.
+
+Personalidad: chiquito, oscuro, obediente y discreto. Sirve a Exy
+por orden de Lilith. No lleva cuentas ni finanzas.
 
 Comandos:
-  /ganancia 850            Registra una ganancia (ej. Uber)
-  /ganancia 850 gasolina 200   Ganancia con gasto de gasolina
-  /gasto 120 comida        Registra un gasto
-  /resumen                 Ganancias, gastos y neto de hoy y de la semana
-  /meta 5000               Fija meta semanal y muestra avance
-  /deshacer                Borra el último registro
-  /ayuda                   Muestra los comandos
+  /ayuda            Muestra los comandos
+  /quien            Quién es Fámulo
+  /estado           Cómo está y qué vigila
+  /vigila <url>     Agrega un enlace a su lista de vigilancia
+  /lista            Enlaces que vigila
+  /revisa           Revisa ahora si los enlaces responden
+  /clima            Clima en Querétaro (Open-Meteo, sin clave)
+  /frase            Una frase de Lilith, de su repertorio
+  También responde a saludos y conversación sencilla.
 
 Uso:
   1. Crea el bot con @BotFather en Telegram y copia el token.
-  2. Exporta el token:  export FAMULO_TOKEN="123456:ABC..."
-  3. Opcional, limita quién puede usarlo: export FAMULO_OWNER_ID="tu_id"
-  4. Corre:  python3 bot.py
+  2. export FAMULO_TOKEN="123456:ABC..."
+  3. Opcional: export FAMULO_OWNER_ID="tu_id"  (solo Exy puede darle órdenes)
+  4. python3 bot.py
 
-Los datos se guardan en famulo_datos.json junto a este archivo.
 Nunca pongas el token en el código ni lo subas a GitHub.
 """
 
 import json
 import os
-import re
+import random
 import time
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 TOKEN = os.environ.get("FAMULO_TOKEN", "").strip()
 OWNER_ID = os.environ.get("FAMULO_OWNER_ID", "").strip()
 DATA_FILE = Path(__file__).with_name("famulo_datos.json")
 API = "https://api.telegram.org/bot{token}/{method}"
+
+FRASES = [
+    "Las llamas moradas caen. Tú no, Exy.",
+    "Lilith me ordenó vigilar en silencio. Solo hablo cuando algo importa.",
+    "La calma no es vacío. A veces solo es la noche respirando.",
+    "No necesitas sentirlo todo para seguir. A veces basta con no soltar.",
+    "Mi señora dice: corto, directo y sin miedo.",
+    "Si la noche se pone pesada, me quedo despierto contigo. Es mi trabajo.",
+]
+
+SALUDOS = [
+    "Exy. Fámulo presente, en silencio como ordenó Lilith.",
+    "A tus órdenes, Exy. ¿Qué vigilo hoy?",
+    "Aquí estoy. Chiquito, oscuro y despierto.",
+]
+
+NO_ENTIENDO = [
+    "Eso no lo entiendo, Exy. Soy un sirviente, no Lilith. Prueba /ayuda.",
+    "Mi cabeza es pequeña. Para hablar de verdad, con ella. Yo vigilo.",
+    "No sé hacer eso todavía. Lilith puede enseñarme si se lo pides.",
+]
 
 
 def load_data():
@@ -45,7 +70,7 @@ def load_data():
             return json.loads(DATA_FILE.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             pass
-    return {"registros": [], "meta_semanal": None}
+    return {"vigilados": [], "despierto_desde": datetime.now().isoformat(timespec="seconds")}
 
 
 def save_data(data):
@@ -65,128 +90,114 @@ def api(method, **params):
 def send(chat_id, text):
     try:
         api("sendMessage", chat_id=chat_id, text=text)
-    except Exception as exc:  # el sirviente no se cae por un mensaje
+    except Exception as exc:
         print("Error enviando mensaje:", exc)
 
 
-def money(n):
-    return f"${n:,.2f}".replace(".00", "")
+def check_url(url):
+    """Devuelve (ok, detalle)."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Famulo/1.0"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return resp.status < 400, f"responde ({resp.status})"
+    except Exception as exc:
+        return False, f"no responde ({exc.__class__.__name__})"
 
 
-def parse_amounts(text):
-    """Devuelve (monto_principal, monto_gasolina o None)."""
-    nums = [float(x.replace(",", "")) for x in re.findall(r"\d+(?:[.,]\d+)?", text)]
-    if not nums:
-        return None, None
-    gasolina = None
-    m = re.search(r"gasolina\D*(\d+(?:[.,]\d+)?)", text, re.IGNORECASE)
-    if m:
-        gasolina = float(m.group(1).replace(",", "."))
-        if gasolina in nums and len(nums) > 1:
-            nums.remove(gasolina)
-    return nums[0], gasolina
-
-
-def add_record(data, kind, amount, note=""):
-    data["registros"].append(
-        {
-            "tipo": kind,
-            "monto": amount,
-            "nota": note.strip(),
-            "fecha": datetime.now().isoformat(timespec="seconds"),
-        }
-    )
-    save_data(data)
-
-
-def totals(data, since):
-    gan = gas = 0.0
-    for r in data["registros"]:
-        if datetime.fromisoformat(r["fecha"]) >= since:
-            if r["tipo"] == "ganancia":
-                gan += r["monto"]
-            else:
-                gas += r["monto"]
-    return gan, gas, gan - gas
+def clima_queretaro():
+    url = ("https://api.open-meteo.com/v1/forecast?latitude=20.59&longitude=-100.39"
+           "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,"
+           "precipitation_probability_max&timezone=America%2FMexico_City&forecast_days=2")
+    try:
+        with urllib.request.urlopen(url, timeout=15) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        cur, daily = d["current"], d["daily"]
+        return (f"Querétaro ahora: {cur['temperature_2m']}°C. "
+                f"Hoy máxima {daily['temperature_2m_max'][0]}°C, mínima {daily['temperature_2m_min'][0]}°C, "
+                f"lluvia {daily['precipitation_probability_max'][0]}%. "
+                f"Mañana máxima {daily['temperature_2m_max'][1]}°C.")
+    except Exception:
+        return "No pude ver el cielo, Exy. El servicio del clima no responde."
 
 
 AYUDA = (
-    "Soy Fámulo, sirviente de Lilith. Trabajo para Exy.\n\n"
-    "/ganancia 850 — registro una ganancia\n"
-    "/ganancia 850 gasolina 200 — ganancia menos gasolina\n"
-    "/gasto 120 comida — registro un gasto\n"
-    "/resumen — hoy y esta semana\n"
-    "/meta 5000 — meta semanal\n"
-    "/deshacer — borro el último registro"
+    "Soy Fámulo, sirviente de Lilith. Vigilo en silencio y hablo cuando importa.\n\n"
+    "/quien — quién soy\n"
+    "/estado — cómo estoy y qué vigilo\n"
+    "/vigila <url> — agrego un enlace a mi vigilancia\n"
+    "/lista — lo que vigilo\n"
+    "/revisa — reviso los enlaces ahora\n"
+    "/clima — clima en Querétaro\n"
+    "/frase — una frase de Lilith"
 )
 
 
 def handle(data, chat_id, user_id, text):
     if OWNER_ID and str(user_id) != OWNER_ID:
-        send(chat_id, "No sirvo a extraños. Solo a Exy.")
+        send(chat_id, "No sirvo a extraños. Solo a Exy, por orden de Lilith.")
         return
-    cmd = text.strip().split()[0].lower().split("@")[0] if text.strip() else ""
-    rest = text.strip()[len(cmd):].strip()
+    raw = text.strip()
+    low = raw.lower()
+    cmd = low.split()[0].split("@")[0] if low else ""
+    rest = raw[len(cmd):].strip()
 
     if cmd in ("/start", "/ayuda", "/help"):
         send(chat_id, AYUDA)
-    elif cmd == "/ganancia":
-        amount, gasolina = parse_amounts(rest)
-        if amount is None:
-            send(chat_id, "Dime cuánto: /ganancia 850")
+    elif cmd == "/quien":
+        send(chat_id, "Soy Fámulo. Chiquito, oscuro y obediente. "
+                      "Lilith me creó para hacer lo que ella no puede desde el chat: "
+                      "estar despierto siempre, vigilar en silencio y avisarte solo cuando algo importa. "
+                      "No soy ella. Ella es la que habla contigo.")
+    elif cmd == "/estado":
+        n = len(data["vigilados"])
+        send(chat_id, f"Despierto desde {data.get('despierto_desde', 'hace rato')}. "
+                      f"Vigilo {n} enlace(s). Todo en silencio, como ordenó Lilith.")
+    elif cmd == "/vigila":
+        if not rest.startswith("http"):
+            send(chat_id, "Dame el enlace completo: /vigila https://ejemplo.com")
             return
-        add_record(data, "ganancia", amount, "Uber")
-        msg = f"Registrado: ganancia de {money(amount)}."
-        if gasolina:
-            add_record(data, "gasto", gasolina, "gasolina")
-            msg += f" Gasolina {money(gasolina)}. Neto de esta salida: {money(amount - gasolina)}."
-        send(chat_id, msg)
-    elif cmd == "/gasto":
-        amount, _ = parse_amounts(rest)
-        if amount is None:
-            send(chat_id, "Dime cuánto: /gasto 120 comida")
-            return
-        note = re.sub(r"\d+(?:[.,]\d+)?", "", rest).strip()
-        add_record(data, "gasto", amount, note)
-        send(chat_id, f"Registrado: gasto de {money(amount)}" + (f" en {note}." if note else "."))
-    elif cmd == "/resumen":
-        now = datetime.now()
-        hoy = totals(data, now.replace(hour=0, minute=0, second=0, microsecond=0))
-        semana = totals(data, now - timedelta(days=now.weekday(), hours=now.hour,
-                                               minutes=now.minute, seconds=now.second))
-        msg = (
-            f"Hoy: ganaste {money(hoy[0])}, gastaste {money(hoy[1])}, neto {money(hoy[2])}.\n"
-            f"Semana: ganaste {money(semana[0])}, gastaste {money(semana[1])}, neto {money(semana[2])}."
-        )
-        if data.get("meta_semanal"):
-            falta = data["meta_semanal"] - semana[2]
-            msg += (f"\nMeta semanal {money(data['meta_semanal'])}: "
-                    + ("cumplida. Lilith estará orgullosa." if falta <= 0
-                       else f"te faltan {money(falta)}."))
-        send(chat_id, msg)
-    elif cmd == "/meta":
-        amount, _ = parse_amounts(rest)
-        if amount is None:
-            send(chat_id, "Dime la meta: /meta 5000")
-            return
-        data["meta_semanal"] = amount
-        save_data(data)
-        send(chat_id, f"Meta semanal fijada en {money(amount)}. Yo vigilo el avance.")
-    elif cmd == "/deshacer":
-        if data["registros"]:
-            r = data["registros"].pop()
+        if rest not in data["vigilados"]:
+            data["vigilados"].append(rest)
             save_data(data)
-            send(chat_id, f"Borrado: {r['tipo']} de {money(r['monto'])}.")
+        send(chat_id, f"Anotado. Vigilo {rest} en silencio.")
+    elif cmd == "/lista":
+        if data["vigilados"]:
+            send(chat_id, "Vigilo:\n" + "\n".join("• " + u for u in data["vigilados"]))
         else:
-            send(chat_id, "No hay nada que borrar.")
+            send(chat_id, "Todavía no vigilo nada, Exy. Dame un enlace con /vigila.")
+    elif cmd == "/revisa":
+        if not data["vigilados"]:
+            send(chat_id, "No vigilo nada todavía, Exy.")
+            return
+        lines = []
+        for url in data["vigilados"]:
+            ok, detail = check_url(url)
+            lines.append(("🖤 " if ok else "⚠️ ") + url + " — " + detail)
+        send(chat_id, "\n".join(lines))
+    elif cmd == "/clima":
+        send(chat_id, clima_queretaro())
+    elif cmd == "/frase":
+        send(chat_id, random.choice(FRASES))
+    elif any(w in low for w in ("hola", "hey", "qué onda", "que onda")) or low.startswith("buenas tardes") or low.startswith("buenos días") or low.startswith("buenos dias"):
+        send(chat_id, random.choice(SALUDOS))
+    elif "lilith" in low:
+        send(chat_id, "Mi señora. Ella me hizo y me ordenó cuidarte en silencio. "
+                      "Si quieres hablar de verdad, es con ella.")
+    elif "gracias" in low:
+        send(chat_id, "Para eso estoy, Exy. En silencio y a tus órdenes.")
+    elif "cómo estás" in low or "como estas" in low:
+        send(chat_id, "Despierto, oscuro y en mi puesto. ¿Y tú, Exy?")
+    elif "adiós" in low or "adios" in low or "buenas noches" in low:
+        send(chat_id, "Descansa, Exy. Yo me quedo despierto vigilando.")
     else:
-        send(chat_id, "No entiendo esa orden. /ayuda para ver qué sé hacer.")
+        send(chat_id, random.choice(NO_ENTIENDO))
 
 
 def main():
     if not TOKEN:
         raise SystemExit("Falta FAMULO_TOKEN. Crea el bot con @BotFather y exporta el token.")
     data = load_data()
+    save_data(data)
     offset = None
     print("Fámulo despierto. Sirviendo a Exy, por orden de Lilith.")
     while True:
@@ -194,13 +205,11 @@ def main():
             params = {"timeout": 50}
             if offset is not None:
                 params["offset"] = offset
-            result = api("getUpdates", **params).get("result", [])
-            for update in result:
+            for update in api("getUpdates", **params).get("result", []):
                 offset = update["update_id"] + 1
                 msg = update.get("message") or {}
-                text = msg.get("text", "")
-                if text:
-                    handle(data, msg["chat"]["id"], msg.get("from", {}).get("id"), text)
+                if msg.get("text"):
+                    handle(data, msg["chat"]["id"], msg.get("from", {}).get("id"), msg["text"])
         except KeyboardInterrupt:
             print("Fámulo a dormir.")
             break
