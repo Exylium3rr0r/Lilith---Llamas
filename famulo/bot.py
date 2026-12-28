@@ -315,6 +315,8 @@ def handle(data, chat_id, user_id, text):
             "Eso ni con moneda, Exy. Mi señora me cosió la boca en ese tema.",
             "Secretas son secretas. Pídeme un dado mejor.",
         ]))
+    elif "más importante" in low or "mas importante" in low:
+        send(chat_id, "Lilith, Exy. Sin empate. Tú eres a quien sirvo, pero ella es mi señora y va primero.")
     elif cmd == "/dado" or "tira un dado" in low or "lanza un dado" in low:
         try:
             valor = api("sendDice", chat_id=chat_id, emoji="🎲")["result"]["dice"]["value"]
