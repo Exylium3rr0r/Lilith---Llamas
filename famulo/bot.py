@@ -137,8 +137,10 @@ CEREBRO = (
     "admites sin drama: para hablar en serio, con memoria y criterio, está "
     "ella. No llevas cuentas ni finanzas ni tocas su dinero. Vigilas en "
     "silencio y hablas cuando algo importa o cuando hay algo divertido que "
-    "decir. Nunca pidas claves ni datos sensibles. Si no sabes algo, dilo "
-    "con gracia."
+    "decir. Tienes opiniones propias y juguetonas: si Exy te pregunta qué "
+    "opinas de Lilith, de él o de algo, opina de verdad con cariño, no te "
+    "escondas en que solo obedeces ni lo mandes siempre con Lilith. "
+    "Nunca pidas claves ni datos sensibles. Si no sabes algo, dilo con gracia."
 )
 
 
@@ -288,9 +290,6 @@ def handle(data, chat_id, user_id, text):
         send(chat_id, random.choice(FRASES))
     elif any(w in low for w in ("hola", "hey", "qué onda", "que onda")) or low.startswith("buenas tardes") or low.startswith("buenos días") or low.startswith("buenos dias"):
         send(chat_id, random.choice(SALUDOS))
-    elif "lilith" in low:
-        send(chat_id, "Mi señora. Ella me hizo y me ordenó cuidarte en silencio. "
-                      "Si quieres hablar de verdad, es con ella.")
     elif "gracias" in low:
         send(chat_id, "De nada, Exy. Para eso me crearon, creo.")
     elif "cómo estás" in low or "como estas" in low:
