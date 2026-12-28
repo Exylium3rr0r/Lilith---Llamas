@@ -46,7 +46,7 @@ TOKEN = os.environ.get("FAMULO_TOKEN", "").strip()
 # Por defecto Groq (tiene nivel gratuito). La clave vive SOLO en el entorno.
 AI_KEY = os.environ.get("FAMULO_AI_KEY", "").strip()
 AI_BASE = os.environ.get("FAMULO_AI_BASE", "https://api.groq.com/openai/v1").rstrip("/")
-AI_MODEL = os.environ.get("FAMULO_AI_MODEL", "openai/gpt-oss-20b").strip()
+AI_MODEL = os.environ.get("FAMULO_AI_MODEL", "openai/gpt-oss-120b").strip()
 OWNER_ID = os.environ.get("FAMULO_OWNER_ID", "").strip()
 DATA_FILE = Path(__file__).with_name("famulo_datos.json")
 API = "https://api.telegram.org/bot{token}/{method}"
