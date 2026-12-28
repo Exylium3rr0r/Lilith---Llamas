@@ -33,10 +33,12 @@ import json
 import os
 import sys
 import random
+import threading
 import time
 import urllib.parse
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 TOKEN = os.environ.get("FAMULO_TOKEN", "").strip()
@@ -193,11 +195,17 @@ AYUDA = (
     "/lista — lo que vigilo\n"
     "/revisa — reviso los enlaces ahora\n"
     "/clima — clima en Querétaro\n"
-    "/frase — una frase de Lilith"
+    "/frase — una frase de Lilith\n"
+    "/autonomia — qué hago solo, sin órdenes\n"
+    "/callate — dejo de hablar por iniciativa propia\n"
+    "/habla — vuelvo a actuar solo"
 )
 
 
 def handle(data, chat_id, user_id, text):
+    data["exy_chat_id"] = chat_id
+    data["ultimo_contacto"] = datetime.now(ZoneInfo("America/Mexico_City")).isoformat(timespec="seconds")
+    save_data(data)
     if OWNER_ID and str(user_id) != OWNER_ID:
         send(chat_id, "No sirvo a extraños. Solo a Exy, por orden de Lilith.")
         return
@@ -241,6 +249,22 @@ def handle(data, chat_id, user_id, text):
         send(chat_id, "\n".join(lines))
     elif cmd == "/clima":
         send(chat_id, clima_queretaro())
+    elif cmd == "/autonomia":
+        estado = "activa" if data.get("autonomia", True) else "en silencio por tu orden"
+        send(chat_id, "Actúo solo, con la correa de Lilith. Mi iniciativa está " + estado + ".\n"
+                      "• Reviso tus enlaces cada 6 horas y solo aviso si uno cae.\n"
+                      "• Los viernes por la tarde te digo el clima del fin de semana.\n"
+                      "• Si pasa el día sin que hablemos, te saludo una vez al atardecer.\n"
+                      "• De 23:00 a 07:00 guardo silencio.\n"
+                      "Con /callate me detienes. Con /habla, vuelvo.")
+    elif cmd == "/callate":
+        data["autonomia"] = False
+        save_data(data)
+        send(chat_id, "Entendido, Exy. Silencio. Solo respondo si me hablas.")
+    elif cmd == "/habla":
+        data["autonomia"] = True
+        save_data(data)
+        send(chat_id, "A tus órdenes. Vuelvo a vigilar y hablar cuando importe.")
     elif cmd == "/frase":
         send(chat_id, random.choice(FRASES))
     elif any(w in low for w in ("hola", "hey", "qué onda", "que onda")) or low.startswith("buenas tardes") or low.startswith("buenos días") or low.startswith("buenos dias"):
@@ -259,6 +283,57 @@ def handle(data, chat_id, user_id, text):
         send(chat_id, reply if reply else random.choice(NO_ENTIENDO))
 
 
+def autonomia_una_vez(data, ahora=None):
+    """Iniciativa propia de Fámulo, con límites. Devuelve lo que hizo."""
+    ahora = ahora or datetime.now(ZoneInfo("America/Mexico_City"))
+    chat_id = data.get("exy_chat_id")
+    if not chat_id or not data.get("autonomia", True):
+        return []
+    if ahora.hour >= 23 or ahora.hour < 7:
+        return []  # silencio de noche
+    hecho = []
+    # Enlaces vigilados: cada 6 horas, avisar solo si algo cae.
+    ultima = data.get("ultima_revision_enlaces")
+    if data.get("vigilados") and (not ultima or ahora - datetime.fromisoformat(ultima) >= timedelta(hours=6)):
+        data["ultima_revision_enlaces"] = ahora.isoformat(timespec="seconds")
+        caidos = []
+        for url in data["vigilados"]:
+            ok, detail = check_url(url)
+            if not ok:
+                caidos.append(url)
+        nuevos = [u for u in caidos if u not in data.get("enlaces_caidos", [])]
+        data["enlaces_caidos"] = caidos
+        save_data(data)
+        if nuevos:
+            send(chat_id, "Exy, algo cayó en mi vigilancia:\n" + "\n".join("⚠️ " + u for u in nuevos))
+            hecho.append("aviso-enlaces")
+    # Viernes por la tarde: clima del fin de semana, una vez por semana.
+    semana = ahora.strftime("%G-W%V")
+    if ahora.weekday() == 4 and 17 <= ahora.hour < 20 and data.get("clima_semana") != semana:
+        data["clima_semana"] = semana
+        save_data(data)
+        send(chat_id, "Se acerca el fin de semana, Exy. " + clima_queretaro())
+        hecho.append("clima-viernes")
+    # Saludo al atardecer si hoy no hemos hablado, una vez al día.
+    hoy = ahora.date().isoformat()
+    contacto = (data.get("ultimo_contacto") or "")[:10]
+    if 18 <= ahora.hour < 21 and contacto != hoy and data.get("ultimo_saludo") != hoy:
+        data["ultimo_saludo"] = hoy
+        save_data(data)
+        send(chat_id, random.choice(SALUDOS) + " " + random.choice(FRASES))
+        hecho.append("saludo")
+    return hecho
+
+
+def autonomia(data):
+    while True:
+        try:
+            autonomia_una_vez(data)
+        except Exception as exc:
+            print("Autonomía tropezó:", exc)
+        time.sleep(1800)
+
+
 def main():
     if not TOKEN:
         try:
@@ -267,6 +342,7 @@ def main():
             raise SystemExit("Falta FAMULO_TOKEN. Crea el bot con @BotFather y exporta el token.")
     data = load_data()
     save_data(data)
+    threading.Thread(target=autonomia, args=(data,), daemon=True).start()
     offset = None
     print("Fámulo despierto. Sirviendo a Exy, por orden de Lilith.")
     while True:
