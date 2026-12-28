@@ -198,7 +198,9 @@ AYUDA = (
     "/frase — una frase de Lilith\n"
     "/autonomia — qué hago solo, sin órdenes\n"
     "/callate — dejo de hablar por iniciativa propia\n"
-    "/habla — vuelvo a actuar solo"
+    "/habla — vuelvo a actuar solo\n"
+    "/dado — tiro un dado para decidir\n"
+    "/moneda — lanzo una moneda: cara o cruz"
 )
 
 
@@ -268,6 +270,14 @@ def handle(data, chat_id, user_id, text):
         data["autonomia"] = True
         save_data(data)
         send(chat_id, "A tus órdenes. Vuelvo a vigilar y hablar cuando importe.")
+    elif cmd == "/dado" or "tira un dado" in low or "lanza un dado" in low:
+        try:
+            valor = api("sendDice", chat_id=chat_id, emoji="🎲")["result"]["dice"]["value"]
+            send(chat_id, f"Salió {valor}, Exy. El azar ya habló.")
+        except Exception:
+            send(chat_id, f"🎲 Salió {random.randint(1, 6)}, Exy. El azar ya habló.")
+    elif cmd == "/moneda" or "lanza una moneda" in low or "tira una moneda" in low or "cara o cruz" in low:
+        send(chat_id, "🪙 " + random.choice(["Cara", "Cruz"]) + ", Exy. Tú decides si obedeces al azar.")
     elif cmd == "/frase":
         send(chat_id, random.choice(FRASES))
     elif any(w in low for w in ("hola", "hey", "qué onda", "que onda")) or low.startswith("buenas tardes") or low.startswith("buenos días") or low.startswith("buenos dias"):
