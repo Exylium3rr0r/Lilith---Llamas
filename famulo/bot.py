@@ -177,6 +177,15 @@ def pensar(data, chat_id, text):
         with urllib.request.urlopen(req, timeout=60) as resp:
             out = json.loads(resp.read().decode("utf-8"))
         reply = out["choices"][0]["message"]["content"].strip()
+        if "no puedo ayudar con eso" in reply.lower():
+            # Su cerebrito se traba en modo robot: se le limpia la memoria
+            # y se responde en personaje.
+            historial.clear()
+            reply = random.choice([
+                "Eso no, Exy. Ni con reto ni con moneda.",
+                "Ja. Buen intento. Esa puerta está cerrada con llave de Lilith.",
+                "No, jefe. En eso mi correa no cede.",
+            ])
     except Exception as exc:
         print("Cerebro no responde:", exc)
         return None
