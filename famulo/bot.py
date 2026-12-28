@@ -359,14 +359,17 @@ def handle(data, chat_id, user_id, text):
                            "Ahí está. No es obra de Lilith, pero tiene mi encanto.")
             except Exception:
                 send(chat_id, "Se me cayó el pincel, Exy. Inténtalo otra vez.")
-    elif low.startswith(("recuerdame en ", "recuérdame en ")) or cmd == "/recuerda":
+    elif low.startswith(("recuerdame", "recuérdame")) or cmd == "/recuerda":
         m = re.search(r"en\s+(\d+)\s*(minuto|minutos|hora|horas|min|h)\b[:\s]*(.*)", low)
         if not m:
             send(chat_id, "Dime así, Exy: recuerdame en 30 minutos tomar agua.")
         else:
             n = int(m.group(1)); unidad = m.group(2)
             minutos = n * 60 if unidad.startswith("hora") or unidad == "h" else n
-            texto_rec = text[m.start(3):].strip() or "lo que me pediste"
+            texto_rec = (text[m.start(3):].strip()
+                         or re.sub(r"^(recuérdame|recuerdame)\s+", "", text, flags=re.I).strip()
+                         or "lo que me pediste")
+            texto_rec = re.sub(r"\s*(para hoy\s*)?en\s+\d+\s*(minutos|minuto|horas|hora|min|h)\s*$", "", texto_rec, flags=re.I)
             cuando = datetime.now(ZoneInfo("America/Mexico_City")) + timedelta(minutes=minutos)
             data.setdefault("recordatorios", []).append(
                 {"cuando": cuando.isoformat(timespec="seconds"), "texto": texto_rec})
